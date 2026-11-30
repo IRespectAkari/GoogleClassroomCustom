@@ -1,110 +1,168 @@
+const tbody = document.getElementById("courseTableBody");
+const addRowBtn = document.getElementById("addRowBtn");
 
-const days = "月火水木金".split("").map(e=>e+"曜日");
-const times = range(5, 1).map(i=>i+"限目");
-let num = 0;
+let courseMap = {};
 
-function addLectureDiv(lecture = "", day = 0, time = 0) {
-  num++;
-  const baseOption = {
-    name: `lectureD`,
-    events: {
-      change: update
-    },
-  };
-  const inputOption = {
-    placeholder: "科目名を入力",
-    value: lecture
-  };
-  const dayOption = { selectedIndex: days.indexOf(day) };
-  const timeOption = { selectedIndex: times.indexOf(time) };
-  const inputs = [
-    create("input", null, Object.assign(inputOption, baseOption)),
-    create("select", days.map(Wrap("option")), Object.assign(dayOption, baseOption)),
-    create("select", times.map(Wrap("option")), Object.assign(timeOption, baseOption)),
-    create("button", "削除", { events: { click: deleteOption } }),
-  ];
-  const div = create("div", inputs, { className: "lecture" });
-  append("#lectures", div);
-}
-$("button#addLecture").addEventListener("click", ()=>addLectureDiv());
-// $("button").addEventListener("click", addLectureDiv);
+/**
+ * 1行の状態を評価してクラスとバッジを更新する
+ */
+const applyRowVisuals = (tr, origInput, replInput, confirmed) => {
+  const origVal = origInput.value.trim();
+  const replVal = replInput.value.trim();
 
-const KEY = "出席君カスタム_科目";
-const KEY_STYLE = "出席君カスタム_装飾";
+  const isUnconfirmed = !confirmed || replVal.length === 0 || origVal.length === 0;
+  const isSame = origVal.length > 0 && origVal === replVal;
 
-function deleteOption(e) {
-  console.log("deleteOption")
-  const div = e.target.closest("div")
-  // console.log(div)
-  if(window.prompt("削除していいですか？\n削除するなら「ok」と入力してください") == "ok") {
-    console.log("delete!")
-    div.remove();
-    update()
-    return;
+  tr.classList.toggle("is-unconfirmed", isUnconfirmed);
+  tr.classList.toggle("is-same", isSame);
+
+  // バッジ更新
+  let badgeContainer = tr.querySelector(".badge-container");
+  if (!badgeContainer) {
+    badgeContainer = document.createElement("span");
+    badgeContainer.className = "badge-container";
+    origInput.parentNode.appendChild(badgeContainer);
   }
-  console.log("not delete!")
-}
+  badgeContainer.innerHTML = "";
 
-function update() {
-  const data = $$(".lecture :is(input, select)").map(e=>e.value).join(",");
-  console.log(data)
-  chrome.storage.local.set({ [KEY]: data });
-}
+  if (isUnconfirmed) {
+    const b = document.createElement("span");
+    b.className = "badge badge-unconfirmed";
+    b.textContent = replVal.length === 0 ? "未設定" : "仮保存";
+    badgeContainer.appendChild(b);
+  }
 
-function update_style() {
-  // const data = $$(".style :is(input)").map(e=>e.value).join(",");
-  const data = $$(".style").map(e => [$(".key", e).value, $(".value", e).value].join(":")).join(",");
-  console.log(data)
-  chrome.storage.local.set({ [KEY_STYLE]: data });
-}
+  if (isSame) {
+    const b = document.createElement("span");
+    b.className = "badge badge-same";
+    b.textContent = "元の名前と同一";
+    badgeContainer.appendChild(b);
+  }
+};
 
-function addStyleDiv(key = "", value = "") {
-  const baseOption = {
-    name: `styleD`,
-    events: {
-      change: update_style
-    },
+/**
+ * 1行分の DOM を作成する
+ */
+const createRow = (originalName = "", replacementName = "", confirmed = false, isDraft = false) => {
+  const tr = document.createElement("tr");
+  tr.dataset.prevKey = originalName;
+  tr.dataset.confirmed = confirmed ? "1" : "0";
+  tr.dataset.isDraft = isDraft ? "1" : "0";
+
+  // 1列目：元の講義名
+  const tdOrig = document.createElement("td");
+  const origInput = document.createElement("input");
+  origInput.type = "text";
+  origInput.value = originalName;
+  origInput.placeholder = "元の講義名を入力";
+  tdOrig.appendChild(origInput);
+
+  // 2列目：置換科目名
+  const tdRepl = document.createElement("td");
+  const replInput = document.createElement("input");
+  replInput.type = "text";
+  replInput.value = replacementName !== "" ? replacementName : originalName;
+  replInput.placeholder = "置換後の科目名を入力";
+  tdRepl.appendChild(replInput);
+
+  // 3列目：保存ボタン
+  const tdSave = document.createElement("td");
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.textContent = "保存";
+  tdSave.appendChild(saveBtn);
+
+  tr.append(tdOrig, tdRepl, tdSave);
+
+  const refresh = () => {
+    applyRowVisuals(tr, origInput, replInput, tr.dataset.confirmed === "1");
   };
-  const keyOption = {
-    placeholder: "キーを入力",
-    value: key,
-    className: "key"
-  };
-  const valueOption = {
-    placeholder: "値を入力",
-    value: value,
-    className: "value"
-  };
-  const inputs = [
-    create("input", null, Object.assign(keyOption, baseOption)),
-    create("input", null, Object.assign(valueOption, baseOption)),
-    create("button", "削除", { events: { click: deleteOption } }),
-  ];
-  const div = create("div", inputs, { className: "style" });
-  append("#styles", div);
-}
-$("button#addStyle").addEventListener("click", ()=>addStyleDiv());
 
-// 初期化処理
-async function initializer() {
-  const raw = await chrome.storage.local.get(null);
-  const data = raw[KEY] || "";
-  const data_style = raw[KEY_STYLE] || "";
+  origInput.addEventListener("input", () => {
+    // 元の講義名が変わったら再確認が必要になるため未確認扱いに戻す
+    tr.dataset.confirmed = "0";
+    refresh();
+  });
 
-  // console.log(raw);
-  // console.log(JSON.stringify(raw, null, "  "));
-  if(JSON.stringify(raw, null, "  ") == "{}") console.log("でーたがありません！");
-  // "情報数学2,月曜日,1限目,情報数学2,月曜日,1限目,情報数学2,月曜日,1限目"
-  //   .split(/(?<=限目),/)
-  //   .map(e=>e.split(","))
-  //   .map(([lecture, day, time]) => addLectureDiv(lecture, day, time))
+  replInput.addEventListener("input", () => {
+    // 入力変更中は保存ボタン押下まで未確定状態にする
+    tr.dataset.confirmed = "0";
+    refresh();
+  });
 
-  data.split(/(?<=限目),/)
-    .map(e=>e.split(","))
-    .map(([lecture, day, time]) => addLectureDiv(lecture, day, time))
+  saveBtn.addEventListener("click", async () => {
+    const nextOrig = origInput.value.trim();
+    const nextRepl = replInput.value.trim();
+    if (!nextOrig) {
+      origInput.focus();
+      return;
+    }
 
-  data_style.split(",")
-    .map(e => e.split(":"))
-    .map(([k, v]) => addStyleDiv(k, v))
-}
-initializer();
+    const stored = await chrome.storage.local.get(["courseMap"]);
+    const nextMap = { ...(stored.courseMap || {}) };
+
+    const prevKey = tr.dataset.prevKey;
+    if (prevKey && prevKey !== nextOrig && Object.prototype.hasOwnProperty.call(nextMap, prevKey)) {
+      delete nextMap[prevKey];
+    }
+
+    nextMap[nextOrig] = {
+      replacement: nextRepl !== "" ? nextRepl : nextOrig,
+      confirmed: true,
+    };
+
+    await chrome.storage.local.set({ courseMap: nextMap });
+    courseMap = nextMap;
+    tr.dataset.prevKey = nextOrig;
+    tr.dataset.confirmed = "1";
+    tr.dataset.isDraft = "0";
+
+    saveBtn.textContent = "保存済み";
+    setTimeout(() => {
+      saveBtn.textContent = "保存";
+    }, 1000);
+
+    refresh();
+  });
+
+  refresh();
+  return tr;
+};
+
+/**
+ * テーブル全体を描画する
+ */
+const renderTable = () => {
+  tbody.innerHTML = "";
+  const entries = Object.entries(courseMap);
+
+  entries.forEach(([orig, info]) => {
+    const repl = info && typeof info.replacement === "string" ? info.replacement : orig;
+    const confirmed = Boolean(info && info.confirmed);
+    tbody.appendChild(createRow(orig, repl, confirmed, false));
+  });
+};
+
+// 「＋ 行を追加」ボタン
+addRowBtn.addEventListener("click", () => {
+  const newRow = createRow("", "", false, true);
+  tbody.prepend(newRow);
+  newRow.querySelector("input")?.focus();
+});
+
+// 初期読み込み
+(async () => {
+  const stored = await chrome.storage.local.get(["courseMap"]);
+  courseMap = stored.courseMap || {};
+  renderTable();
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName === "local" && changes.courseMap) {
+      courseMap = changes.courseMap.newValue || {};
+      // 編集中の行を潰さないよう、現在フォーカスがなければ再描画
+      if (!tbody.contains(document.activeElement)) {
+        renderTable();
+      }
+    }
+  });
+})();

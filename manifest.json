@@ -1,23 +1,15 @@
 {
-  "name": "GoogleClassroom カスタム",
-  "description": "GoogleClassroomを改造し、使いやすくします",
-  "version": "1.0.0",
   "manifest_version": 3,
+  "name": "Classroom Customizer",
+  "description": "GoogleClassroomを改造し、使いやすくします",
+  "version": "1.1",
+  "permissions": ["storage"],
+  "options_page": "options.html",
   "content_scripts": [
     {
-      "matches": [
-        "https://classroom.google.com/*"
-      ],
-      "js": [
-        "utils.js",
-        "script.js"
-      ],
+      "matches": ["https://classroom.google.com/*"],
+      "js": ["content.js"],
       "run_at": "document_idle"
     }
-  ],
-  "permissions": [
-    "activeTab",
-    "storage"
-  ],
-  "options_page": "option.html"
+  ]
 }

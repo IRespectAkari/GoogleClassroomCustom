@@ -42,8 +42,8 @@
   };
 
   const colorMap = {
-    "book": "#ffa3a3",
-    "assignment": "#b7b7ff",
+    "assignment": "#ffa3a3",
+    "book": "#b7b7ff",
   };
   const styles = {
     "assignment": {

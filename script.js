@@ -1,5 +1,6 @@
 (() => {
-  const data = {
+  // 既存データ（初回起動時に chrome.storage.local へ流し込み、バックアップとして保持）
+  const INITIAL_LEGACY_DATA = {
     // 2年後期
     "2026_データモデリング": "データモデリング",
     "2026_統計プログラミング": "統計プログラミング",
@@ -42,27 +43,140 @@
   };
 
   const colorMap = {
-    "assignment": "#ffa3a3",
-    "book": "#b7b7ff",
-  };
-  const styles = {
-    "assignment": {
-      // 課題：オレンジ系
-      borderLeft: "4px solid #e67e22",
-      bgColor: "rgba(230, 126, 34, 0.06)",
-    },
-    "book": {
-      // 資料：グリーン系
-      borderLeft: "4px solid #2e7d32",
-      bgColor: "rgba(46, 125, 50, 0.06)",
-    },
-    "": {
-      // お知らせ・その他投稿：パープル系（控えめ）
-      borderLeft: "4px solid #7e57c2",
-      bgColor: "rgba(126, 87, 194, 0.04)",
-    },
+    book: "#b7b7ff",
+    assignment: "#ffa3a3",
   };
 
+  // メモリ上のキャッシュ（chrome.storage.local と同期）
+  let courseMap = {};
+  let isSaving = false;
+  let pendingNewNames = new Set();
+
+  /**
+   * 既存データを chrome.storage.local に初期流し込みし、courseMap を読み込む
+   */
+  const initStorage = async () => {
+    const stored = await chrome.storage.local.get(["courseMap", "legacyBackup", "initialized"]);
+
+    if (!stored.initialized) {
+      const seededMap = {};
+      for (const [original, replacement] of Object.entries(INITIAL_LEGACY_DATA)) {
+        seededMap[original] = {
+          replacement,
+          confirmed: true,
+        };
+      }
+      const mergedMap = { ...seededMap, ...(stored.courseMap || {}) };
+      await chrome.storage.local.set({
+        initialized: true,
+        legacyBackup: INITIAL_LEGACY_DATA,
+        courseMap: mergedMap,
+      });
+      courseMap = mergedMap;
+    } else {
+      courseMap = stored.courseMap || {};
+    }
+
+    // ストレージ変更をリアルタイム反映
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName === "local" && changes.courseMap) {
+        courseMap = changes.courseMap.newValue || {};
+        scheduleUpdate();
+      }
+    });
+  };
+
+  /**
+   * 科目リンク要素から表示名ノードを取得する
+   */
+  const getCourseLabelElement = (link) => {
+    return link.querySelector("& > div:last-child div:first-child");
+  };
+
+  /**
+   * Google Classroom のページから「置換済み（dataのvalueと一致）を省いた」科目名をすべて取得する
+   * ※ dataのkeyに入っていても置換前の表示であれば取得する（updateCourses後の新規判定用）
+   */
+  const getUnreplacedCourseNames = () => {
+    const replacedValues = new Set(
+      Object.values(courseMap)
+        .map((entry) => (entry && typeof entry.replacement === "string" ? entry.replacement.trim() : ""))
+        .filter((val) => val.length > 0)
+    );
+
+    const links = document.querySelectorAll('[aria-label="登録科目"] > a:not([aria-label="ToDo"])');
+    const names = [];
+    const seen = new Set();
+
+    links.forEach((link) => {
+      const target = getCourseLabelElement(link);
+      if (!target) return;
+
+      const text = target.textContent.trim();
+      if (!text) return;
+
+      // 置換後の値（value）と一致しているものは省く
+      if (replacedValues.has(text)) return;
+
+      if (!seen.has(text)) {
+        seen.add(text);
+        names.push(text);
+      }
+    });
+
+    return names;
+  };
+
+  /**
+   * 科目名配列を chrome.storage.local に保存する（新規科目のみ仮保存）
+   */
+  const saveCourseNamesToStorage = async (names) => {
+    if (!Array.isArray(names) || names.length === 0) return;
+
+    // すでに courseMap にキーとして存在するものは新規ではないため除外
+    const newNames = names.filter((name) => !Object.prototype.hasOwnProperty.call(courseMap, name));
+    if (newNames.length === 0) return;
+
+    newNames.forEach((n) => pendingNewNames.add(n));
+    if (isSaving) return;
+
+    isSaving = true;
+    try {
+      while (pendingNewNames.size > 0) {
+        const batch = [...pendingNewNames];
+        pendingNewNames.clear();
+
+        const currentStored = await chrome.storage.local.get(["courseMap"]);
+        const latestMap = { ...(currentStored.courseMap || {}) };
+        let changed = false;
+
+        for (const name of batch) {
+          if (!Object.prototype.hasOwnProperty.call(latestMap, name)) {
+            latestMap[name] = {
+              replacement: name, // 初期値は元の講義名
+              confirmed: false, // 仮保存（未確認）
+            };
+            changed = true;
+          }
+        }
+
+        if (changed) {
+          courseMap = latestMap;
+          await chrome.storage.local.set({ courseMap: latestMap });
+        }
+      }
+    } finally {
+      isSaving = false;
+    }
+  };
+
+  /**
+   * 画面から未置換科目名を取得し、新規分を storage.local に仮保存する処理
+   */
+  const syncDiscoveredCourses = () => {
+    const unreplacedNames = getUnreplacedCourseNames();
+    saveCourseNamesToStorage(unreplacedNames);
+  };
 
   const cleanStream = () => {
     const items = document.querySelectorAll('div[data-stream-item-id]:has(div[role="link"])');
@@ -80,16 +194,28 @@
     });
   };
 
+  const colorizeStream = () => {
+    document.querySelectorAll('div[data-stream-item-id]:has(div[role="link"])').forEach((item) => {
+      const icon = item.querySelector("i")?.textContent.trim();
+      if (icon && icon in colorMap && item.style.backgroundColor !== colorMap[icon]) {
+        item.style.backgroundColor = colorMap[icon];
+      }
+    });
+  };
+
   const updateCourses = () => {
     const links = document.querySelectorAll('[aria-label="登録科目"] > a:not([aria-label="ToDo"])');
     links.forEach((link) => {
-      const target = link.querySelector("& > div:last-child div:first-child");
+      const target = getCourseLabelElement(link);
       if (!target) return;
 
       const txt = target.textContent.trim();
-      if (!Object.prototype.hasOwnProperty.call(data, txt)) return;
+      if (!Object.prototype.hasOwnProperty.call(courseMap, txt)) return;
 
-      const next = data[txt];
+      const entry = courseMap[txt];
+      if (!entry || !entry.confirmed) return;
+
+      const next = (entry.replacement || "").trim();
       if (next && next !== target.textContent) {
         target.textContent = next;
       }
@@ -100,19 +226,11 @@
     });
   };
 
-  const colorizeStream = () => {
-    $$('div[data-stream-item-id]:has(div[role="link"])').forEach((e) => {
-      const icon = e.querySelector("i")?.textContent.trim();
-      if (icon in colorMap && e.style.backgroundColor !== colorMap[icon]) {
-        e.style.backgroundColor = colorMap[icon];
-      }
-    });
-  };
-
   const runAll = () => {
     cleanStream();
-    updateCourses();
     colorizeStream();
+    syncDiscoveredCourses();
+    updateCourses();
   };
 
   let scheduled = false;
@@ -125,8 +243,9 @@
     });
   };
 
-  const start = () => {
+  const start = async () => {
     if (!document.body) return;
+    await initStorage();
     runAll();
 
     const observer = new MutationObserver(() => {

@@ -1,38 +1,146 @@
 <!DOCTYPE html>
 <html lang="ja">
-  <head>
-    <title></title>
-    <meta charset="UTF8">
-    <link rel="stylesheet" href="option.css">
-    <script src="utils.js" defer></script>
-    <script src="option.js" defer></script>
-  </head>
-  <body>
-    <div id="settings">
-      <h1>出席君カスタム 設定ページ</h1>
-      <span id="version"></span>
-      <button id="addLecture">科目追加</button>
-      <div id="lectures"></div>
-      <button id="addStyle">装飾追加</button>
-      <div id="styles"></div>
-      <div id="flexDiv">
-        <!-- <div id="immediately" class="parent">
-          <h2>即時削除要素</h2>
-          <div class="input">
-            <input type="text">
-            <button>追加</button>
-          </div>
-          <div id="immediatelyList" class="list"></div>
-        </div>
-        <div id="later" class="parent">
-          <h2>一定時間経過後削除要素</h2>
-          <div class="input">
-            <input type="text">
-            <button>追加</button>
-          </div>
-          <div id="laterList" class="list"></div>
-        </div> -->
-      </div>
-    </div>
-  </body>
+<head>
+  <meta charset="UTF-8" />
+  <title>講義名置換設定</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 24px;
+      color: #202124;
+      background: #f8f9fa;
+    }
+    .header-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-size: 20px;
+      margin: 0;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 16px;
+      font-size: 13px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      margin-left: 8px;
+    }
+    .badge-unconfirmed {
+      background: #d93025;
+      color: #fff;
+    }
+    .badge-same {
+      background: #e37400;
+      color: #fff;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+    th, td {
+      border: 1px solid #dadce0;
+      padding: 10px;
+      text-align: left;
+      vertical-align: middle;
+    }
+    th {
+      background: #f1f3f4;
+      font-weight: 600;
+    }
+    input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 7px 9px;
+      font-size: 14px;
+      border: 1px solid #bdc1c6;
+      border-radius: 4px;
+    }
+    button {
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 4px;
+      border: 1px solid #1a73e8;
+      background: #1a73e8;
+      color: #fff;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:hover {
+      background: #1557b0;
+    }
+    button.secondary {
+      background: #fff;
+      color: #1a73e8;
+    }
+    button.secondary:hover {
+      background: #e8f0fe;
+    }
+
+    /* 目立つ修飾：仮保存（未確認）または未設定 */
+    tr.is-unconfirmed {
+      background: #fce8e6;
+      outline: 2px solid #d93025;
+      outline-offset: -2px;
+    }
+    tr.is-unconfirmed input {
+      border-color: #d93025;
+      background: #fff;
+    }
+
+    /* 目立つ修飾：置換科目名と元の講義名が等しい */
+    tr.is-same {
+      background: #fef7e0;
+      outline: 2px solid #e37400;
+      outline-offset: -2px;
+    }
+    tr.is-same input {
+      border-color: #e37400;
+      background: #fff;
+    }
+
+    /* 両方に該当する場合は赤系を優先しつつ両方バッジを表示 */
+    tr.is-unconfirmed.is-same {
+      background: #fad2cf;
+      outline: 2px solid #c5221f;
+    }
+  </style>
+</head>
+<body>
+  <div class="header-bar">
+    <h1>登録科目 置換設定</h1>
+    <button id="addRowBtn" class="secondary" type="button">＋ 行を追加</button>
+  </div>
+
+  <div class="legend">
+    <span><span class="badge badge-unconfirmed">仮保存 / 未確認</span> 自動登録されたまま未保存、または置換名が空</span>
+    <span><span class="badge badge-same">元の名前と同一</span> 置換科目名が元の講義名と同じ</span>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 42%;">元の講義名</th>
+        <th style="width: 42%;">置換科目名</th>
+        <th style="width: 16%;">保存ボタン</th>
+      </tr>
+    </thead>
+    <tbody id="courseTableBody"></tbody>
+  </table>
+
+  <script src="options.js"></script>
+</body>
 </html>
